@@ -6,10 +6,8 @@ import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { JsonLd } from '@/components/json-ld'
 import { buildApexRedirectUrl } from '@/features/auth/application/redirect-authenticated.server'
-import { BlocksRenderer } from '@/features/cms'
-import { FooterSection, Navbar, SmoothScroll } from '@/features/landing'
-import { getPayloadClient } from '@/lib/payload'
-import { buildThemeStyle } from '@/lib/theme-style'
+import { HOME_FAQ, HomePage } from '@/features/home'
+import { loadHomePlans } from '@/features/home/application/load-plans'
 
 export const metadata: Metadata = {
   title: 'Pulzifi — AI-Powered Competitive Intelligence & Website Monitoring',
@@ -75,7 +73,7 @@ export const metadata: Metadata = {
   },
 }
 
-export default async function HomePage() {
+export default async function Page() {
   const headersList = await headers()
   const hostname = headersList.get('x-forwarded-host') || headersList.get('host') || ''
   const tenant = extractTenantFromHostname(hostname)
@@ -96,196 +94,15 @@ export default async function HomePage() {
     }
   }
 
-  let blocks: {
-    blockType: string
-    id?: string
-    [key: string]: unknown
-  }[] = []
-  let navLinks:
-    | {
-        label: string
-        href: string
-      }[]
-    | undefined
-  let navSigninLabel: string | undefined
-  let navSigninHref: string | undefined
-  let navPrimaryCtaLabel: string | undefined
-  let navPrimaryCtaHref: string | undefined
-  let navLogoUrl: string | undefined
-  let footerGroups:
-    | Record<
-        string,
-        {
-          label: string
-          href: string
-        }[]
-      >
-    | undefined
-  let footerTagline: string | undefined
-  let footerSocialLinks:
-    | {
-        platform: string
-        href: string
-      }[]
-    | undefined
-  let footerLogoUrl: string | undefined
-  let themeStyle = ''
-
-  try {
-    const payload = await getPayloadClient()
-    const [pagesResult, navbar, footer, theme] = await Promise.all([
-      payload.find({
-        collection: 'pages',
-        where: {
-          slug: {
-            equals: 'home',
-          },
-        },
-        depth: 2,
-        limit: 1,
-      }),
-      payload.findGlobal({
-        slug: 'navbar',
-        depth: 1,
-      }),
-      payload.findGlobal({
-        slug: 'footer',
-        depth: 1,
-      }),
-      payload
-        .findGlobal({
-          slug: 'theme',
-          depth: 0,
-        })
-        .catch(() => null),
-    ])
-    blocks =
-      (pagesResult.docs[0]?.blocks as {
-        blockType: string
-        id?: string
-        [key: string]: unknown
-      }[]) ?? []
-    const nav = navbar as unknown as Record<string, unknown>
-    const rawLinks = nav.links as
-      | {
-          label: string
-          href: string
-        }[]
-      | undefined
-    navLinks = rawLinks?.length ? rawLinks : undefined
-    navSigninLabel = nav.signinLabel as string | undefined
-    navSigninHref = nav.signinHref as string | undefined
-    navPrimaryCtaLabel = nav.primaryCtaLabel as string | undefined
-    navPrimaryCtaHref = nav.primaryCtaHref as string | undefined
-    const navLogo = nav.logo as
-      | {
-          url?: string
-        }
-      | undefined
-    if (navLogo?.url) {
-      navLogoUrl = navLogo.url
-    }
-    const foot = footer as unknown as Record<string, unknown>
-    const rawGroups = foot.groups as
-      | {
-          heading: string
-          links: {
-            label: string
-            href: string
-          }[]
-        }[]
-      | undefined
-    if (rawGroups?.length) {
-      footerGroups = Object.fromEntries(
-        rawGroups.map((g) => [
-          g.heading,
-          g.links?.map((l: { label: string; href: string }) => ({
-            label: l.label,
-            href: l.href,
-          })) ?? [],
-        ])
-      )
-    }
-    footerTagline = foot.tagline as string | undefined
-    const rawSocial = foot.socialLinks as
-      | {
-          platform: string
-          href: string
-        }[]
-      | undefined
-    footerSocialLinks = rawSocial?.length ? rawSocial : undefined
-    const footLogo = foot.logo as
-      | {
-          url?: string
-        }
-      | undefined
-    if (footLogo?.url) {
-      footerLogoUrl = footLogo.url
-    }
-    if (theme) {
-      themeStyle = buildThemeStyle(theme as unknown as Record<string, string | null | undefined>)
-    }
-  } catch {
-    // DB unavailable — fall through to defaults
-  }
-
-  // Extract FAQ items from the CMS blocks for FAQPage JSON-LD
-  const faqItems = blocks
-    .filter((b) => b.blockType === 'faq')
-    .flatMap((b) => {
-      const items =
-        (
-          b as {
-            items?: {
-              question: string
-              answer: string
-            }[]
-          }
-        ).items ?? []
-      return items
-    })
-    .filter((item) => item.question && item.answer)
-
   // Organization + WebSite JSON-LD are emitted by layout.tsx (shared across all
   // pages).  Only page-specific structured data is added here.
   const baseUrl = process.env.NEXT_PUBLIC_APP_BASE_URL || 'https://pulzifi.com'
+  const plans = await loadHomePlans()
 
   return (
-    <div className="min-h-screen bg-[var(--pz-page-bg)]">
-      {themeStyle && (
-        // biome-ignore lint/security/noDangerouslySetInnerHtml: intentional theme CSS injection — controlled server-side input
-        <style dangerouslySetInnerHTML={{ __html: themeStyle }} />
-      )}
-      <SmoothScroll />
-      <Navbar
-        links={navLinks}
-        signinLabel={navSigninLabel}
-        signinHref={navSigninHref}
-        primaryCtaLabel={navPrimaryCtaLabel}
-        primaryCtaHref={navPrimaryCtaHref}
-        logoUrl={navLogoUrl}
-      />
-      <main>
-        <BlocksRenderer blocks={blocks} />
-      </main>
-      <FooterSection
-        links={footerGroups}
-        tagline={footerTagline}
-        socialLinks={footerSocialLinks}
-        logoUrl={footerLogoUrl}
-      />
+    <>
+      <HomePage plans={plans} />
 
-      {/*
-       * Organization (#organization) and WebSite (#website) JSON-LD nodes are
-       * emitted once by app/(app)/layout.tsx (hardcoded, static) and are shared
-       * across ALL pages including this home page and blog posts.  Emitting them
-       * here again would produce duplicate @id nodes in the home-page graph.
-       *
-       * CMS-sourced logo / sameAs: the layout uses /icon.png (matches what
-       * blog/[slug]/page.tsx already hardcodes for the BlogPosting publisher).
-       * The CMS media URL (footerLogoUrl / navLogoUrl) is intentionally not
-       * merged here to keep the entity graph consistent across pages.
-       */}
       {/* SoftwareApplication: no hardcoded offers — pricing/page.tsx emits
           CMS-sourced Product+Offer structured data that stays in sync. */}
       <JsonLd
@@ -294,29 +111,29 @@ export default async function HomePage() {
           '@type': 'SoftwareApplication',
           name: 'Pulzifi',
           url: baseUrl,
-          publisher: { '@id': `${baseUrl}/#organization` },
+          publisher: {
+            '@id': `${baseUrl}/#organization`,
+          },
           applicationCategory: 'BusinessApplication',
           operatingSystem: 'Web',
           description:
             'AI-powered competitive intelligence platform that monitors websites for changes and delivers strategic insights.',
         }}
       />
-      {faqItems.length > 0 && (
-        <JsonLd
-          data={{
-            '@context': 'https://schema.org',
-            '@type': 'FAQPage',
-            mainEntity: faqItems.map((item) => ({
-              '@type': 'Question',
-              name: item.question,
-              acceptedAnswer: {
-                '@type': 'Answer',
-                text: item.answer,
-              },
-            })),
-          }}
-        />
-      )}
-    </div>
+      <JsonLd
+        data={{
+          '@context': 'https://schema.org',
+          '@type': 'FAQPage',
+          mainEntity: HOME_FAQ.items.map((item) => ({
+            '@type': 'Question',
+            name: item.question,
+            acceptedAnswer: {
+              '@type': 'Answer',
+              text: item.answer,
+            },
+          })),
+        }}
+      />
+    </>
   )
 }
