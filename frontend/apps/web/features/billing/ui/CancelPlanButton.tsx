@@ -9,6 +9,12 @@ import { useCancelSubscription } from '../application/useCancelSubscription'
 interface CancelPlanButtonProps {
   /** True when a period-end cancellation is already scheduled. */
   cancelScheduled: boolean
+  /**
+   * Reloads the subscription after a cancel/resume succeeds. The billing page
+   * holds the subscription in client state, which router.refresh() does not
+   * re-fetch — without this the card keeps showing "Cancel plan".
+   */
+  onChanged?: () => void | Promise<void>
 }
 
 /**
@@ -16,7 +22,7 @@ interface CancelPlanButtonProps {
  * offers "Cancel plan" (with confirm). When one is pending it offers "Resume
  * plan" to revert it. Cancellation takes effect at the end of the paid period.
  */
-export function CancelPlanButton({ cancelScheduled }: CancelPlanButtonProps) {
+export function CancelPlanButton({ cancelScheduled, onChanged }: CancelPlanButtonProps) {
   const router = useRouter()
   const { isLoading, error, cancel, resume } = useCancelSubscription()
   const [confirming, setConfirming] = useState(false)
@@ -31,6 +37,7 @@ export function CancelPlanButton({ cancelScheduled }: CancelPlanButtonProps) {
           : 'Your plan will be canceled at the end of the current period.',
       })
       setConfirming(false)
+      await onChanged?.()
       router.refresh()
     }
   }
@@ -42,6 +49,7 @@ export function CancelPlanButton({ cancelScheduled }: CancelPlanButtonProps) {
         title: 'Cancellation reverted',
         description: 'Your subscription will renew normally.',
       })
+      await onChanged?.()
       router.refresh()
     }
   }

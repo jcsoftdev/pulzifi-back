@@ -41,7 +41,15 @@ function relationFor(
   return 'downgrade'
 }
 
-export function BillingTab() {
+interface BillingTabProps {
+  /**
+   * Whether the viewer may change the plan (ADMIN / SUPER_ADMIN, the roles the
+   * backend accepts for billing writes). Other members get a read-only view.
+   */
+  canManageBilling?: boolean
+}
+
+export function BillingTab({ canManageBilling = true }: BillingTabProps) {
   const router = useRouter()
   const searchParams = useSearchParams()
   const promoCode = searchParams.get('promo') ?? undefined
@@ -131,6 +139,15 @@ export function BillingTab() {
         </p>
       </div>
 
+      {!canManageBilling && (
+        <div className="rounded-lg border border-border bg-muted/30 p-4 mb-6">
+          <p className="text-sm text-muted-foreground">
+            Only an organization admin can change or cancel the plan. Ask an admin on your team if
+            you need a change.
+          </p>
+        </div>
+      )}
+
       {subLoading ? (
         <div className="h-36 rounded-2xl bg-muted/40 animate-pulse mb-8" />
       ) : subError ? (
@@ -141,7 +158,12 @@ export function BillingTab() {
         </div>
       ) : subscription ? (
         <div className="mb-8">
-          <SubscriptionStatusCard subscription={subscription} plans={plans} />
+          <SubscriptionStatusCard
+            subscription={subscription}
+            plans={plans}
+            canManageBilling={canManageBilling}
+            onSubscriptionChanged={refreshSubscription}
+          />
         </div>
       ) : (
         <div className="rounded-2xl border border-border bg-muted/30 p-6 mb-8">
@@ -213,6 +235,7 @@ export function BillingTab() {
                   relation={relation}
                   isEnterprise={plan.code === 'enterprise'}
                   isLoading={actionLoading}
+                  disabled={!canManageBilling}
                   onChoose={handleChoosePlan}
                 />
               )

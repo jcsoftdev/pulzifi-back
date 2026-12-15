@@ -11,7 +11,7 @@
     "start:prod": "bun --conditions=production scripts/cms-migrate.ts && next start -p ${PORT:-8080}",
     "type-check": "tsc --noEmit",
     "type-check:fast": "tsgo --noEmit",
-    "test": "bun test features/cms",
+    "test": "bun test features/cms features/billing",
     "format": "biome format ../../ --write",
     "payload": "payload",
     "generate:types": "payload generate:types",

@@ -16,6 +16,8 @@ interface PlanCardProps {
   /** Enterprise plans bypass checkout/portal and route to a sales contact instead. */
   isEnterprise?: boolean
   isLoading?: boolean
+  /** Disables the choose-plan button (e.g. the viewer can't manage billing). */
+  disabled?: boolean
   /** Visually highlight this card as the suggested default for users not on a
    *  paid plan yet (e.g. trial). Renders the same primary border as `current`
    *  but with a "Recommended" badge so the user is nudged toward an entry tier. */
@@ -55,6 +57,7 @@ export function PlanCard({
   relation,
   isEnterprise = false,
   isLoading = false,
+  disabled = false,
   isRecommended = false,
   onChoose,
 }: PlanCardProps) {
@@ -186,7 +189,7 @@ export function PlanCard({
           type="button"
           variant={ctaVariant(relation)}
           className="w-full mt-auto"
-          disabled={isLoading}
+          disabled={isLoading || disabled}
           onClick={() => onChoose(plan.id, billingCycle, relation)}
         >
           {label}
