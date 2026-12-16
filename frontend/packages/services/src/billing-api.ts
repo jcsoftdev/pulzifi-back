@@ -51,6 +51,7 @@ export interface CancelSubscriptionDto {
   cancel_at_period_end: boolean
   cancel_at: string | null
   message: string
+  canceled_now: boolean
 }
 
 export type BillingStatusDto = 'active' | 'past_due' | 'canceled' | 'incomplete' | 'trialing'

@@ -11,9 +11,9 @@ interface UseCancelSubscriptionReturn {
 }
 
 /**
- * Cancel / resume the current subscription. Cancellation is scheduled for the
- * end of the paid period — the org keeps access until then, then drops to no
- * active plan. The caller reloads subscription state after the call resolves.
+ * Cancel / resume the current subscription. A Stripe subscription ends at the
+ * period close; a plan assigned without Stripe ends now and the org moves to
+ * Free (`canceled_now`). The caller reloads subscription state afterwards.
  */
 export function useCancelSubscription(): UseCancelSubscriptionReturn {
   const [isLoading, setIsLoading] = useState(false)
