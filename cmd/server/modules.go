@@ -558,7 +558,7 @@ func buildBillingModule(db *sql.DB, cfg *config.Config) router.ModuleRegisterer 
 	updateSubHandler := updatesubscription.NewHandler(stripeGateway, planRepo, subscriptionRepo, usageReader, planAssigner)
 	couponHandler := managecoupons.NewHandler(stripeGateway, planRepo, cfg.FrontendURL)
 	giftHandler := billinggiftmonth.NewHandler(stripeGateway, subscriptionRepo, planRepo, planAssigner)
-	cancelHandler := billingcancel.NewHandler(stripeGateway, subscriptionRepo)
+	cancelHandler := billingcancel.NewHandler(stripeGateway, subscriptionRepo).WithFreePlanDowngrader(planAssigner)
 	trialConverter := billingwiring.NewTrialConverter(db)
 	webhookHandler := handlewebhook.NewHandler(
 		stripeGateway,

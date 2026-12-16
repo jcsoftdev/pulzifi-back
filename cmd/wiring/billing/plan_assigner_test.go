@@ -37,6 +37,7 @@ type fakeTx struct {
 	rows       []*fakeRow
 	rowIdx     int
 	execErr    error
+	noRowsHit  bool
 	commitErr  error
 	rolledBack bool
 	committed  bool
@@ -52,7 +53,7 @@ func (t *fakeTx) QueryRowContext(_ context.Context, _ string, _ ...any) billingw
 }
 
 func (t *fakeTx) ExecContext(_ context.Context, _ string, _ ...any) (sql.Result, error) {
-	return fakeResult{}, t.execErr
+	return fakeResult{noRowsHit: t.noRowsHit}, t.execErr
 }
 
 func (t *fakeTx) Commit() error {
@@ -86,10 +87,15 @@ func (r *fakeRow) Scan(dest ...any) error {
 
 // ── fakeResult ───────────────────────────────────────────────────────────────
 
-type fakeResult struct{}
+type fakeResult struct{ noRowsHit bool }
 
 func (fakeResult) LastInsertId() (int64, error) { return 0, nil }
-func (fakeResult) RowsAffected() (int64, error) { return 1, nil }
+func (r fakeResult) RowsAffected() (int64, error) {
+	if r.noRowsHit {
+		return 0, nil
+	}
+	return 1, nil
+}
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -233,5 +239,55 @@ func TestAssign_EmptyPriceID_Downgrade(t *testing.T) {
 	}
 	if !tx.committed {
 		t.Error("expected transaction to be committed on downgrade")
+	}
+}
+
+func TestDowngradeToFree_HappyPathCommits(t *testing.T) {
+	tx := &fakeTx{rows: []*fakeRow{uuidRow(uuid.New())}}
+	a := billingwiring.NewPlanAssignerWithDB(&fakeTxDB{tx: tx})
+
+	if err := a.DowngradeToFree(context.Background(), uuid.New()); err != nil {
+		t.Fatalf("expected nil error, got: %v", err)
+	}
+	if !tx.committed || tx.rolledBack {
+		t.Errorf("expected commit without rollback, got committed=%v rolledBack=%v", tx.committed, tx.rolledBack)
+	}
+}
+
+func TestDowngradeToFree_FreePlanMissingRollsBack(t *testing.T) {
+	tx := &fakeTx{rows: []*fakeRow{noRow()}}
+	a := billingwiring.NewPlanAssignerWithDB(&fakeTxDB{tx: tx})
+
+	err := a.DowngradeToFree(context.Background(), uuid.New())
+	if !errors.Is(err, billingwiring.ErrFreePlanMissing) {
+		t.Fatalf("expected ErrFreePlanMissing, got: %v", err)
+	}
+	if tx.committed || !tx.rolledBack {
+		t.Errorf("expected rollback without commit, got committed=%v rolledBack=%v", tx.committed, tx.rolledBack)
+	}
+}
+
+func TestDowngradeToFree_PlanChangedRollsBack(t *testing.T) {
+	tx := &fakeTx{rows: []*fakeRow{uuidRow(uuid.New())}, noRowsHit: true}
+	a := billingwiring.NewPlanAssignerWithDB(&fakeTxDB{tx: tx})
+
+	err := a.DowngradeToFree(context.Background(), uuid.New())
+	if !errors.Is(err, services.ErrPlanNoLongerCancelable) {
+		t.Fatalf("expected ErrPlanNoLongerCancelable, got: %v", err)
+	}
+	if tx.committed || !tx.rolledBack {
+		t.Errorf("expected rollback without commit, got committed=%v rolledBack=%v", tx.committed, tx.rolledBack)
+	}
+}
+
+func TestDowngradeToFree_WriteFailureRollsBack(t *testing.T) {
+	tx := &fakeTx{rows: []*fakeRow{uuidRow(uuid.New())}, execErr: errors.New("write failed")}
+	a := billingwiring.NewPlanAssignerWithDB(&fakeTxDB{tx: tx})
+
+	if err := a.DowngradeToFree(context.Background(), uuid.New()); err == nil {
+		t.Fatal("expected an error")
+	}
+	if tx.committed || !tx.rolledBack {
+		t.Errorf("expected rollback without commit, got committed=%v rolledBack=%v", tx.committed, tx.rolledBack)
 	}
 }

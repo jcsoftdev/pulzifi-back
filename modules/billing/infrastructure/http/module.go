@@ -369,7 +369,8 @@ func (m *Module) handleUpdateSubscription(w http.ResponseWriter, r *http.Request
 }
 
 // handleCancelSubscription handles POST /billing/subscription/cancel.
-// Schedules cancellation at the end of the current paid period.
+// Schedules a Stripe subscription to end at the current period close, or ends
+// a plan assigned without Stripe right away (moves the org to Free).
 func (m *Module) handleCancelSubscription(w http.ResponseWriter, r *http.Request) {
 	if m.deps.CancelHandler == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "cancellation not configured"})

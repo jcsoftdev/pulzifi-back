@@ -20,3 +20,14 @@ type Subscription struct {
 	PaymentStatus        string
 	UpdatedAt            time.Time
 }
+
+func (s Subscription) CanCancelWithoutStripe() bool {
+	if s.StripeSubscriptionID != "" || s.StripeCustomerID != "" {
+		return false
+	}
+	switch s.PlanCode {
+	case "", PlanCodeTrial, PlanCodeFree, PlanCodeEnterprise:
+		return false
+	}
+	return true
+}

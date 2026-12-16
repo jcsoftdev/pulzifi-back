@@ -71,6 +71,7 @@ This module does NOT use Stripe Elements or custom payment forms. Checkout and s
 - **New subscriptions** → `POST /billing/checkout` → redirect to `stripe.com/pay/…`
 - **Plan changes / cancellation** → `POST /billing/portal` → redirect to Stripe Customer Portal
 - **State sync** → Stripe pushes events to `/billing/webhook`; the handler is the only write-path
+- **Plans assigned without Stripe** (operator `assign_plan`, non-Enterprise) → `POST /billing/subscription/cancel` ends the plan immediately and moves the org to Free through `FreePlanDowngrader` (implemented by `cmd/wiring/billing.PlanAssigner`). Trial, Free and Enterprise answer 409.
 
 This means the frontend never handles raw card data. PCI scope is minimal.
 
@@ -81,6 +82,7 @@ This means the frontend never handles raw card data. PCI scope is minimal.
 | POST | `/api/v1/billing/checkout` | ADMIN / SUPER_ADMIN | Create Stripe Checkout session |
 | POST | `/api/v1/billing/portal` | ADMIN / SUPER_ADMIN | Create Stripe Customer Portal session |
 | GET | `/api/v1/billing/subscription` | Any org member | Read current subscription state |
+| POST | `/api/v1/billing/subscription/cancel` | ADMIN / SUPER_ADMIN | Stripe subscription: cancel at period end. Plan assigned without Stripe: move to Free now (`canceled_now: true`) |
 | POST | `/api/v1/billing/webhook` | None (Stripe-Signature) | Receive Stripe webhook events |
 
 ## Integration Tests
