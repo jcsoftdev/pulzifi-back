@@ -5,13 +5,23 @@ import { Badge } from '@workspace/ui/components/atoms/badge'
 import type { Plan } from '../domain/plan'
 import { formatPrice } from '../domain/plan'
 import { billingStatusLabel, toBillingStatus } from '../domain/subscription'
+import { cancelOptionFor } from '../domain/subscription-actions'
 import { CancelPlanButton } from './CancelPlanButton'
 import { ManageBillingButton } from './ManageBillingButton'
+
+const SUPPORT_EMAIL = 'support@pulzifi.com'
 
 interface SubscriptionStatusCardProps {
   subscription: SubscriptionDto
   /** Catalog used to resolve display price for the current plan; matched by code. */
   plans: Plan[]
+  /**
+   * Whether the viewer may change the plan (ADMIN / SUPER_ADMIN). When false the
+   * actions are hidden; the page explains who to ask.
+   */
+  canManageBilling?: boolean
+  /** Reloads the subscription after a cancel/resume so the card reflects it. */
+  onSubscriptionChanged?: () => void | Promise<void>
 }
 
 function statusVariant(status: string): 'default' | 'secondary' | 'destructive' | 'outline' {
@@ -33,7 +43,12 @@ function statusVariant(status: string): 'default' | 'secondary' | 'destructive' 
  * Card showing the current subscription: plan name, price, status, period end,
  * and payment health. Falls back gracefully when plan_code is unknown.
  */
-export function SubscriptionStatusCard({ subscription, plans }: SubscriptionStatusCardProps) {
+export function SubscriptionStatusCard({
+  subscription,
+  plans,
+  canManageBilling = true,
+  onSubscriptionChanged,
+}: SubscriptionStatusCardProps) {
   const billingStatus = toBillingStatus(subscription.billing_status ?? 'active')
   const label = billingStatusLabel(billingStatus)
 
@@ -88,8 +103,11 @@ export function SubscriptionStatusCard({ subscription, plans }: SubscriptionStat
     ? Math.max(0, Math.ceil((giftEndsDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24)))
     : null
 
-  // A cancellable subscription is one backed by a live Stripe subscription.
-  const hasStripeSub = Boolean(subscription.stripe_subscription_id)
+  // Only a live Stripe subscription can be canceled here; trials, the Free plan
+  // and plans set up without Stripe get an explanation instead of a button.
+  const cancelOption = cancelOptionFor(subscription)
+  // The Stripe portal needs a Stripe customer; without one it only errors.
+  const hasStripeCustomer = Boolean(subscription.stripe_customer_id)
   const cancelScheduled = subscription.cancel_at_period_end === true
   const cancelAtDate = subscription.cancel_at ? new Date(subscription.cancel_at) : periodEndDate
   const cancelAt = cancelAtDate
@@ -219,10 +237,46 @@ export function SubscriptionStatusCard({ subscription, plans }: SubscriptionStat
       )}
 
       {/* Actions */}
-      <div className="pt-2 border-t border-border flex flex-wrap items-start gap-3">
-        <ManageBillingButton />
-        {hasStripeSub && <CancelPlanButton cancelScheduled={cancelScheduled} />}
-      </div>
+      {canManageBilling && (hasStripeCustomer || cancelOption !== 'none') && (
+        <div className="pt-2 border-t border-border flex flex-col gap-3">
+          {(hasStripeCustomer || cancelOption === 'cancel') && (
+            <div className="flex flex-wrap items-start gap-3">
+              {hasStripeCustomer && <ManageBillingButton />}
+              {cancelOption === 'cancel' && (
+                <CancelPlanButton
+                  cancelScheduled={cancelScheduled}
+                  onChanged={onSubscriptionChanged}
+                />
+              )}
+            </div>
+          )}
+          {cancelOption === 'trial' && (
+            <p className="text-xs text-muted-foreground">
+              You&apos;re on the free trial, so there&apos;s nothing to cancel and you won&apos;t be
+              charged. If you don&apos;t choose a plan, the trial simply ends.
+            </p>
+          )}
+          {cancelOption === 'free' && (
+            <p className="text-xs text-muted-foreground">
+              You&apos;re on the Free plan, so there&apos;s nothing to cancel and you&apos;re never
+              charged.
+            </p>
+          )}
+          {cancelOption === 'contact-support' && (
+            <p className="text-xs text-muted-foreground">
+              This plan isn&apos;t billed through a card subscription, so it can&apos;t be canceled
+              here. To cancel or change it, email{' '}
+              <a
+                href={`mailto:${SUPPORT_EMAIL}?subject=Cancel my Pulzifi plan`}
+                className="font-medium text-foreground underline underline-offset-2"
+              >
+                {SUPPORT_EMAIL}
+              </a>
+              .
+            </p>
+          )}
+        </div>
+      )}
     </div>
   )
 }

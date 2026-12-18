@@ -5,8 +5,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { JsonLd } from '@/components/json-ld'
 import { categoryStyle, formatBlogDate } from '@/features/cms'
-import { FooterSection, Navbar, SmoothScrollLazy } from '@/features/landing'
-import { fetchCmsChrome } from '@/lib/cms-chrome'
+import { SiteFooter, SiteNavbar } from '@/features/home'
 import { getPayloadClient } from '@/lib/payload'
 
 type PostDoc = Record<string, unknown>
@@ -155,32 +154,22 @@ export default async function BlogArticlePage({ params }: Props) {
   const siteUrl = process.env.NEXT_PUBLIC_APP_BASE_URL || 'https://pulzifi.com'
 
   let post: PostDoc | null = null
-  // fetchCmsChrome never throws (best-effort), so it's safe inside this try.
-  let chrome = {
-    themeStyle: '',
-    navbar: {},
-    footer: {},
-  } as Awaited<ReturnType<typeof fetchCmsChrome>>
   try {
     const payload = await getPayloadClient()
-    const [result, cmsChrome] = await Promise.all([
-      payload.find({
-        collection: 'posts',
-        where: {
-          slug: {
-            equals: slug,
-          },
-          _status: {
-            equals: 'published',
-          },
+    const result = await payload.find({
+      collection: 'posts',
+      where: {
+        slug: {
+          equals: slug,
         },
-        limit: 1,
-        depth: 2,
-      }),
-      fetchCmsChrome(),
-    ])
+        _status: {
+          equals: 'published',
+        },
+      },
+      limit: 1,
+      depth: 2,
+    })
     post = result.docs[0] as unknown as PostDoc
-    chrome = cmsChrome
   } catch {
     notFound()
   }
@@ -277,18 +266,10 @@ export default async function BlogArticlePage({ params }: Props) {
 
   return (
     <div className="min-h-screen bg-[var(--pz-page-bg)]">
-      {chrome.themeStyle && (
-        <style
-          // biome-ignore lint/security/noDangerouslySetInnerHtml: intentional theme CSS injection — controlled server-side input
-          dangerouslySetInnerHTML={{
-            __html: chrome.themeStyle,
-          }}
-        />
-      )}
-      <SmoothScrollLazy />
-      <Navbar {...chrome.navbar} />
-      <div className="mx-auto max-w-[1280px] px-4 pb-16 pt-28 sm:px-6">
-        <main>
+      <SiteNavbar />
+      <div className="mx-auto max-w-[1280px] px-4 pb-16 pt-12 sm:px-6 sm:pt-16">
+        {/* biome-ignore lint/correctness/useUniqueElementIds: skip-link target */}
+        <main id="main">
           <article className="overflow-hidden rounded-3xl bg-[var(--pz-card-bg)] shadow-[var(--pz-card-shadow-rest)] ring-1 ring-[var(--pz-card-border)]">
             {/* Article header */}
             <div className="px-6 pt-12 sm:px-12 lg:px-20">
@@ -349,7 +330,7 @@ export default async function BlogArticlePage({ params }: Props) {
           </article>
         </main>
       </div>
-      <FooterSection {...chrome.footer} />
+      <SiteFooter />
 
       <JsonLd data={blogPostingJsonLd} />
       <JsonLd data={breadcrumbJsonLd} />

@@ -36,7 +36,6 @@ const HERO = {
   primaryCtaHref: '/register',
   secondaryCtaLabel: 'See how it works',
   secondaryCtaHref: '#how-it-works',
-  trustLine: 'Trusted by 2,500+ teams across 40+ countries',
 } as const
 
 const LOGOS = {

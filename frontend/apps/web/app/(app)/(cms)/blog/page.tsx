@@ -2,8 +2,7 @@ import type { Metadata } from 'next'
 import { JsonLd } from '@/components/json-ld'
 import type { BlogPostItem } from '@/features/cms'
 import { BlogList } from '@/features/cms'
-import { FooterSection, Navbar, SmoothScrollLazy } from '@/features/landing'
-import { fetchCmsChrome } from '@/lib/cms-chrome'
+import { SiteFooter, SiteNavbar } from '@/features/home'
 import { getPayloadClient } from '@/lib/payload'
 
 type PostDoc = Record<string, unknown>
@@ -82,31 +81,22 @@ export default async function BlogIndexPage() {
   let posts = {
     docs: [] as PostDoc[],
   }
-  let chrome = {
-    themeStyle: '',
-    navbar: {},
-    footer: {},
-  } as Awaited<ReturnType<typeof fetchCmsChrome>>
   try {
     const payload = await getPayloadClient()
-    const [postsResult, cmsChrome] = await Promise.all([
-      payload.find({
-        collection: 'posts',
-        where: {
-          _status: {
-            equals: 'published',
-          },
+    const postsResult = await payload.find({
+      collection: 'posts',
+      where: {
+        _status: {
+          equals: 'published',
         },
-        sort: '-publishedAt',
-        limit: 50,
-        depth: 1,
-      }),
-      fetchCmsChrome(),
-    ])
+      },
+      sort: '-publishedAt',
+      limit: 50,
+      depth: 1,
+    })
     posts = postsResult as unknown as {
       docs: PostDoc[]
     }
-    chrome = cmsChrome
   } catch {
     // build-time fallback — keep defaults
   }
@@ -133,18 +123,10 @@ export default async function BlogIndexPage() {
 
   return (
     <div className="min-h-screen bg-[var(--pz-page-bg)]">
-      {chrome.themeStyle && (
-        <style
-          // biome-ignore lint/security/noDangerouslySetInnerHtml: intentional theme CSS injection — controlled server-side input
-          dangerouslySetInnerHTML={{
-            __html: chrome.themeStyle,
-          }}
-        />
-      )}
-      <SmoothScrollLazy />
-      <Navbar {...chrome.navbar} />
-      <main>
-        <div className="mx-auto max-w-[1280px] px-4 pb-16 pt-28 sm:px-6">
+      <SiteNavbar />
+      {/* biome-ignore lint/correctness/useUniqueElementIds: skip-link target */}
+      <main id="main">
+        <div className="mx-auto max-w-[1280px] px-4 pb-16 pt-12 sm:px-6 sm:pt-16">
           <header className="mb-12 max-w-2xl">
             <p className="mb-3 text-xs font-semibold uppercase tracking-[0.2em] text-[var(--pz-accent)]">
               Insights & Guides
@@ -157,7 +139,7 @@ export default async function BlogIndexPage() {
           <BlogList posts={(posts.docs as unknown as PostDoc[]).map(toBlogPostItem)} />
         </div>
       </main>
-      <FooterSection {...chrome.footer} />
+      <SiteFooter />
       <JsonLd data={blogJsonLd} />
       <JsonLd data={itemListJsonLd} />
     </div>

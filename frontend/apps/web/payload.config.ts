@@ -578,6 +578,10 @@ export default buildConfig({
       ],
     },
   ],
+  // navbar, footer, theme, login-page and contact-page are hidden from the admin:
+  // the site no longer reads them (the marketing pages use the code-built chrome,
+  // contact page and colors in features/home). Hidden rather than removed, so
+  // the stored data stays and no DB migration is needed.
   globals: [
     {
       slug: 'navbar',
@@ -585,6 +589,7 @@ export default buildConfig({
         read: () => true,
       },
       admin: {
+        hidden: true,
         livePreview: {
           url: () => {
             const base = process.env.NEXT_PUBLIC_SERVER_URL ?? 'http://localhost:3001'
@@ -662,6 +667,7 @@ export default buildConfig({
         read: () => true,
       },
       admin: {
+        hidden: true,
         livePreview: {
           url: () => {
             const base = process.env.NEXT_PUBLIC_SERVER_URL ?? 'http://localhost:3001'
@@ -762,6 +768,7 @@ export default buildConfig({
         read: () => true,
       },
       admin: {
+        hidden: true,
         description:
           'Edit any color value. Leave empty to keep built-in defaults. Affects the landing page only.',
         livePreview: {
@@ -956,6 +963,9 @@ export default buildConfig({
       access: {
         read: () => true,
       },
+      admin: {
+        hidden: true,
+      },
       fields: [
         {
           name: 'headline',
@@ -1009,6 +1019,9 @@ export default buildConfig({
       label: 'Contact Page',
       access: {
         read: () => true,
+      },
+      admin: {
+        hidden: true,
       },
       fields: [
         {
