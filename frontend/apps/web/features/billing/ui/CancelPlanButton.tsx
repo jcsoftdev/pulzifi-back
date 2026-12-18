@@ -5,6 +5,11 @@ import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 import { notification } from '@/lib/notification'
 import { useCancelSubscription } from '../application/useCancelSubscription'
+import {
+  CANCEL_CONFIRM_COPY,
+  type CancelTiming,
+  cancelSuccessCopy,
+} from '../domain/subscription-actions'
 
 interface CancelPlanButtonProps {
   /** True when a period-end cancellation is already scheduled. */
@@ -15,14 +20,20 @@ interface CancelPlanButtonProps {
    * re-fetch — without this the card keeps showing "Cancel plan".
    */
   onChanged?: () => void | Promise<void>
+  timing?: CancelTiming
 }
 
 /**
  * Always-visible cancel / resume control. When no cancellation is scheduled it
  * offers "Cancel plan" (with confirm). When one is pending it offers "Resume
- * plan" to revert it. Cancellation takes effect at the end of the paid period.
+ * plan" to revert it. `timing` says whether the plan ends at the period close
+ * or right away (plans assigned without Stripe).
  */
-export function CancelPlanButton({ cancelScheduled, onChanged }: CancelPlanButtonProps) {
+export function CancelPlanButton({
+  cancelScheduled,
+  onChanged,
+  timing = 'period-end',
+}: CancelPlanButtonProps) {
   const router = useRouter()
   const { isLoading, error, cancel, resume } = useCancelSubscription()
   const [confirming, setConfirming] = useState(false)
@@ -30,12 +41,7 @@ export function CancelPlanButton({ cancelScheduled, onChanged }: CancelPlanButto
   const handleCancel = async () => {
     const res = await cancel()
     if (res) {
-      notification.success({
-        title: 'Plan cancellation scheduled',
-        description: res.cancel_at
-          ? `Your plan stays active until ${new Date(res.cancel_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}.`
-          : 'Your plan will be canceled at the end of the current period.',
-      })
+      notification.success(cancelSuccessCopy(res))
       setConfirming(false)
       await onChanged?.()
       router.refresh()
@@ -68,9 +74,7 @@ export function CancelPlanButton({ cancelScheduled, onChanged }: CancelPlanButto
   if (confirming) {
     return (
       <div className="flex flex-col items-start gap-2">
-        <p className="text-xs text-muted-foreground">
-          You'll keep access until the end of the current billing period, then your plan ends.
-        </p>
+        <p className="text-xs text-muted-foreground">{CANCEL_CONFIRM_COPY[timing]}</p>
         <div className="flex gap-2">
           <Button
             type="button"

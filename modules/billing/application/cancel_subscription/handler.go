@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jcsoftdev/pulzifi-back/modules/billing/domain/entities"
 	"github.com/jcsoftdev/pulzifi-back/modules/billing/domain/repositories"
 	"github.com/jcsoftdev/pulzifi-back/modules/billing/domain/services"
 )
@@ -23,13 +24,19 @@ var ErrNoActiveSubscription = errors.New("billing: organization has no active st
 
 // Handler schedules or clears a period-end cancellation.
 type Handler struct {
-	gateway services.StripeGateway
-	subRepo repositories.SubscriptionRepository
+	gateway    services.StripeGateway
+	subRepo    repositories.SubscriptionRepository
+	downgrader services.FreePlanDowngrader
 }
 
 // NewHandler constructs the cancel handler.
 func NewHandler(gateway services.StripeGateway, subRepo repositories.SubscriptionRepository) *Handler {
 	return &Handler{gateway: gateway, subRepo: subRepo}
+}
+
+func (h *Handler) WithFreePlanDowngrader(d services.FreePlanDowngrader) *Handler {
+	h.downgrader = d
+	return h
 }
 
 // Response reports the resulting cancellation state.
@@ -38,13 +45,21 @@ type Response struct {
 	CancelAtPeriodEnd bool       `json:"cancel_at_period_end"`
 	CancelAt          *time.Time `json:"cancel_at"`
 	Message           string     `json:"message"`
+	CanceledNow       bool       `json:"canceled_now"`
 }
 
-// Cancel schedules the org's subscription to end at the current period close.
+// Cancel schedules a Stripe subscription to end at the current period close,
+// or ends a plan assigned without Stripe right away.
 func (h *Handler) Cancel(ctx context.Context, orgID uuid.UUID) (*Response, error) {
-	sub, err := h.resolveSub(ctx, orgID)
+	sub, err := h.findSub(ctx, orgID)
 	if err != nil {
 		return nil, err
+	}
+	if sub == nil {
+		return nil, ErrNoActiveSubscription
+	}
+	if sub.StripeSubscriptionID == "" {
+		return h.cancelWithoutStripe(ctx, orgID, sub)
 	}
 
 	updated, err := h.gateway.CancelSubscriptionAtPeriodEnd(ctx, sub.StripeSubscriptionID)
@@ -70,10 +85,35 @@ func (h *Handler) Resume(ctx context.Context, orgID uuid.UUID) (*Response, error
 	return toResponse(updated, "plan cancellation reverted — your subscription will renew normally"), nil
 }
 
-func (h *Handler) resolveSub(ctx context.Context, orgID uuid.UUID) (subInfo, error) {
+func (h *Handler) cancelWithoutStripe(ctx context.Context, orgID uuid.UUID, sub *entities.Subscription) (*Response, error) {
+	if h.downgrader == nil || !sub.CanCancelWithoutStripe() {
+		return nil, ErrNoActiveSubscription
+	}
+	err := h.downgrader.DowngradeToFree(ctx, orgID)
+	if errors.Is(err, services.ErrPlanNoLongerCancelable) {
+		return nil, ErrNoActiveSubscription
+	}
+	if err != nil {
+		return nil, fmt.Errorf("downgrade to free: %w", err)
+	}
+	return &Response{
+		CanceledNow: true,
+		Message:     "plan canceled — the organization is now on the Free plan",
+	}, nil
+}
+
+func (h *Handler) findSub(ctx context.Context, orgID uuid.UUID) (*entities.Subscription, error) {
 	sub, err := h.subRepo.FindByOrgID(ctx, orgID)
 	if err != nil {
-		return subInfo{}, fmt.Errorf("lookup subscription: %w", err)
+		return nil, fmt.Errorf("lookup subscription: %w", err)
+	}
+	return sub, nil
+}
+
+func (h *Handler) resolveSub(ctx context.Context, orgID uuid.UUID) (subInfo, error) {
+	sub, err := h.findSub(ctx, orgID)
+	if err != nil {
+		return subInfo{}, err
 	}
 	if sub == nil || sub.StripeSubscriptionID == "" {
 		return subInfo{}, ErrNoActiveSubscription

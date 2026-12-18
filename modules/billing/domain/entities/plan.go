@@ -20,3 +20,9 @@ type CatalogPlan struct {
 
 // IsUnlimitedChecks reports whether this plan has no monthly check cap.
 func (p *CatalogPlan) IsUnlimitedChecks() bool { return p.ChecksAllowedMonthly == nil }
+
+const (
+	PlanCodeTrial      = "trial"
+	PlanCodeFree       = "free"
+	PlanCodeEnterprise = "enterprise"
+)

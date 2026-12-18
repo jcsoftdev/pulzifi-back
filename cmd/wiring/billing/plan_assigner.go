@@ -49,6 +49,9 @@ type TxDB interface {
 // ── Compile-time interface check ──────────────────────────────────────────────
 
 var _ services.PlanAssigner = (*PlanAssigner)(nil)
+var _ services.FreePlanDowngrader = (*PlanAssigner)(nil)
+
+var ErrFreePlanMissing = errors.New("billing plan assigner: free plan is not seeded")
 
 // ── PlanAssigner ──────────────────────────────────────────────────────────────
 
@@ -192,11 +195,17 @@ func (a *PlanAssigner) insertActivePlan(ctx context.Context, tx Tx, orgID, planI
 // marks the whole tx as aborted and the subsequent Commit() returns "current
 // transaction is aborted" even though the org_plans INSERT succeeded.
 func (a *PlanAssigner) syncUsageWithSavepoint(ctx context.Context, tx Tx, orgID, planID uuid.UUID, periodEnd *time.Time) error {
+	return runBestEffortInSavepoint(ctx, tx, orgID, "sync tenant usage period", func() error {
+		return a.syncTenantUsagePeriod(ctx, tx, orgID, planID, periodEnd)
+	})
+}
+
+func runBestEffortInSavepoint(ctx context.Context, tx Tx, orgID uuid.UUID, stepName string, step func() error) error {
 	if _, err := tx.ExecContext(ctx, "SAVEPOINT sync_usage"); err != nil {
 		return fmt.Errorf("billing plan assigner: savepoint: %w", err)
 	}
-	if syncErr := a.syncTenantUsagePeriod(ctx, tx, orgID, planID, periodEnd); syncErr != nil {
-		fmt.Printf("billing plan assigner: sync tenant usage period (org=%s): %v\n", orgID, syncErr)
+	if stepErr := step(); stepErr != nil {
+		fmt.Printf("billing plan assigner: %s (org=%s): %v\n", stepName, orgID, stepErr)
 		if _, rbErr := tx.ExecContext(ctx, "ROLLBACK TO SAVEPOINT sync_usage"); rbErr != nil {
 			return fmt.Errorf("billing plan assigner: rollback savepoint: %w", rbErr)
 		}
@@ -366,6 +375,126 @@ func (a *PlanAssigner) Deactivate(ctx context.Context, customerID string) error 
 
 	if err = tx.Commit(); err != nil {
 		return fmt.Errorf("billing plan assigner: commit: %w", err)
+	}
+	return nil
+}
+
+func (a *PlanAssigner) DowngradeToFree(ctx context.Context, orgID uuid.UUID) error {
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("billing plan assigner: begin tx: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			_ = tx.Rollback()
+		}
+	}()
+
+	var freePlanID uuid.UUID
+	freePlanID, err = a.resolveFreePlanID(ctx, tx)
+	if err != nil {
+		return err
+	}
+
+	if err = deactivatePlanAssignedWithoutStripe(ctx, tx, orgID, freePlanID); err != nil {
+		return err
+	}
+
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO public.organization_plans
+		       (organization_id, plan_id, status, started_at, created_at, updated_at)
+		VALUES ($1, $2, 'active', NOW(), NOW(), NOW())
+	`, orgID, freePlanID)
+	if err != nil {
+		return fmt.Errorf("billing plan assigner: insert free plan: %w", err)
+	}
+
+	err = runBestEffortInSavepoint(ctx, tx, orgID, "apply free plan limits", func() error {
+		return a.applyPlanLimitsToCurrentPeriod(ctx, tx, orgID, freePlanID)
+	})
+	if err != nil {
+		return err
+	}
+
+	if err = tx.Commit(); err != nil {
+		return fmt.Errorf("billing plan assigner: commit: %w", err)
+	}
+	return nil
+}
+
+func (a *PlanAssigner) resolveFreePlanID(ctx context.Context, tx Tx) (uuid.UUID, error) {
+	var planIDStr string
+	row := tx.QueryRowContext(ctx, `
+		SELECT id::text
+		  FROM public.plans
+		 WHERE code = 'free'
+		   AND is_active = TRUE
+		 LIMIT 1
+	`)
+	if err := row.Scan(&planIDStr); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return uuid.Nil, ErrFreePlanMissing
+		}
+		return uuid.Nil, fmt.Errorf("billing plan assigner: resolve free plan: %w", err)
+	}
+	id, err := uuid.Parse(planIDStr)
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("billing plan assigner: parse free plan UUID: %w", err)
+	}
+	return id, nil
+}
+
+func deactivatePlanAssignedWithoutStripe(ctx context.Context, tx Tx, orgID, freePlanID uuid.UUID) error {
+	res, err := tx.ExecContext(ctx, `
+		UPDATE public.organization_plans op
+		SET    status     = 'inactive',
+		       ended_at   = NOW(),
+		       updated_at = NOW()
+		WHERE  op.organization_id = $1
+		  AND  op.status          = 'active'
+		  AND  op.deleted_at      IS NULL
+		  AND  op.plan_id        <> $2
+		  AND  COALESCE(op.stripe_subscription_id, '') = ''
+		  AND  NOT EXISTS (
+		         SELECT 1
+		           FROM public.organizations o
+		          WHERE o.id = op.organization_id
+		            AND COALESCE(o.stripe_customer_id, '') <> ''
+		       )
+	`, orgID, freePlanID)
+	if err != nil {
+		return fmt.Errorf("billing plan assigner: deactivate plan: %w", err)
+	}
+	deactivated, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("billing plan assigner: deactivate plan rows: %w", err)
+	}
+	if deactivated == 0 {
+		return services.ErrPlanNoLongerCancelable
+	}
+	return nil
+}
+
+func (a *PlanAssigner) applyPlanLimitsToCurrentPeriod(ctx context.Context, tx Tx, orgID, planID uuid.UUID) error {
+	schema, err := a.lookupTenantSchema(ctx, tx, orgID)
+	if err != nil {
+		return err
+	}
+	limits, err := a.lookupPlanLimits(ctx, tx, planID)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, fmt.Sprintf(`
+		UPDATE %q.usage_tracking
+		SET    checks_allowed      = $1,
+		       ai_insights_allowed = $2,
+		       storage_period_days = $3,
+		       updated_at          = NOW()
+		WHERE  period_start <= CURRENT_DATE
+		  AND  period_end   >= CURRENT_DATE
+	`, schema), limits.checksAllowed, limits.aiInsightsAllowed, limits.storagePeriodDays)
+	if err != nil {
+		return fmt.Errorf("apply plan limits to current period: %w", err)
 	}
 	return nil
 }
