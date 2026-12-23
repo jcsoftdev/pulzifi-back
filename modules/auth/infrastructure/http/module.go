@@ -43,6 +43,7 @@ import (
 	authmw "github.com/jcsoftdev/pulzifi-back/modules/auth/infrastructure/middleware"
 	oauthproviders "github.com/jcsoftdev/pulzifi-back/modules/auth/infrastructure/oauth"
 	authpersistence "github.com/jcsoftdev/pulzifi-back/modules/auth/infrastructure/persistence"
+	"github.com/jcsoftdev/pulzifi-back/modules/auth/infrastructure/redirects"
 	"github.com/jcsoftdev/pulzifi-back/shared/contextkeys"
 	"github.com/jcsoftdev/pulzifi-back/shared/config"
 	"github.com/jcsoftdev/pulzifi-back/shared/eventbus"
@@ -51,6 +52,8 @@ import (
 	"go.uber.org/zap"
 	"golang.org/x/oauth2"
 )
+
+const oauthDestinationCookie = "oauth_destination"
 
 type Module struct {
 	registerHandler              *register.Handler
@@ -566,8 +569,45 @@ func (m *Module) handleOAuthRedirect(w http.ResponseWriter, r *http.Request) {
 		stateCookie.Domain = m.cookieDomain
 	}
 	http.SetCookie(w, stateCookie)
+	m.rememberOAuthDestination(w, r.URL.Query().Get("redirectTo"))
 
 	http.Redirect(w, r, provider.AuthCodeURL(state), http.StatusTemporaryRedirect)
+}
+
+func (m *Module) rememberOAuthDestination(w http.ResponseWriter, redirectTo string) {
+	destination := &http.Cookie{
+		Name:     oauthDestinationCookie,
+		Value:    url.QueryEscape(redirects.LocalPathOr(redirectTo, "/")),
+		Path:     "/",
+		MaxAge:   600,
+		HttpOnly: true,
+		Secure:   m.cookieSecure,
+		SameSite: http.SameSiteLaxMode,
+		Domain:   m.cookieDomain,
+	}
+	http.SetCookie(w, destination)
+}
+
+func (m *Module) takeOAuthDestination(w http.ResponseWriter, r *http.Request) string {
+	http.SetCookie(w, &http.Cookie{
+		Name:     oauthDestinationCookie,
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   m.cookieSecure,
+		SameSite: http.SameSiteLaxMode,
+		Domain:   m.cookieDomain,
+	})
+
+	cookie, err := r.Cookie(oauthDestinationCookie)
+	if err != nil {
+		return "/"
+	}
+	path, err := url.QueryUnescape(cookie.Value)
+	if err != nil {
+		return "/"
+	}
+	return redirects.LocalPathOr(path, "/")
 }
 
 func (m *Module) handleOAuthCallback(w http.ResponseWriter, r *http.Request) {
@@ -626,7 +666,7 @@ func (m *Module) handleOAuthCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	m.redirectAfterOAuth(w, r, userID)
+	m.redirectAfterOAuth(w, r, userID, m.takeOAuthDestination(w, r))
 }
 
 // resolveOAuthUser finds or creates the user for an OAuth callback and ensures
@@ -735,7 +775,7 @@ func (m *Module) issueOAuthSession(w http.ResponseWriter, r *http.Request, userI
 
 // redirectAfterOAuth chooses the post-login redirect: new users go to
 // /onboarding, returning users go straight to their tenant subdomain.
-func (m *Module) redirectAfterOAuth(w http.ResponseWriter, r *http.Request, userID uuid.UUID) {
+func (m *Module) redirectAfterOAuth(w http.ResponseWriter, r *http.Request, userID uuid.UUID, destination string) {
 	hasMembership, membershipErr := m.membershipChecker.HasAnyMembership(r.Context(), userID)
 	if membershipErr != nil {
 		// Non-fatal: log and fall back to the plain frontend URL so auth still
@@ -788,6 +828,7 @@ func (m *Module) redirectAfterOAuth(w http.ResponseWriter, r *http.Request, user
 
 	// Build a tenant-subdomain URL: {scheme}://{subdomain}.{cookieDomainBase}:{port}/
 	if tenantURL, ok := buildTenantRedirectURL(m.frontendURL, m.cookieDomain, *subdomain); ok {
+		tenantURL = strings.TrimSuffix(tenantURL, "/") + destination
 		logger.Info("OAuth callback: redirecting to tenant subdomain",
 			zap.String("user_id", userID.String()),
 			zap.String("subdomain", *subdomain),

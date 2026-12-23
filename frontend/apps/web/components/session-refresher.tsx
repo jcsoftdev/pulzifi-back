@@ -1,6 +1,6 @@
 'use client'
 
-import { getTenantFromWindow } from '@workspace/shared-http'
+import { getTenantFromWindow, loginPathReturningTo } from '@workspace/shared-http'
 import { useEffect, useRef } from 'react'
 
 /**
@@ -9,16 +9,17 @@ import { useEffect, useRef } from 'react'
  * a tenant host sends the visitor to the apex login (e.g. pulzifi.com/login).
  */
 function apexLoginUrl(): string {
+  const loginPath = loginPathReturningTo(window.location)
   const baseUrl = process.env.NEXT_PUBLIC_APP_BASE_URL
   if (baseUrl) {
     const base = new URL(baseUrl)
     const portSuffix = base.port ? `:${base.port}` : ''
-    return `${base.protocol}//${base.hostname}${portSuffix}/login`
+    return `${base.protocol}//${base.hostname}${portSuffix}${loginPath}`
   }
 
   const appDomain = process.env.NEXT_PUBLIC_APP_DOMAIN
   if (appDomain) {
-    return `https://${appDomain}/login`
+    return `https://${appDomain}${loginPath}`
   }
 
   // Dev fallback: drop the tenant label from the current host.
@@ -29,7 +30,7 @@ function apexLoginUrl(): string {
       ? hostname.slice(tenant.length + 1)
       : hostname
   const portSuffix = port ? `:${port}` : ''
-  return `${protocol}//${baseDomain}${portSuffix}/login`
+  return `${protocol}//${baseDomain}${portSuffix}${loginPath}`
 }
 
 /**

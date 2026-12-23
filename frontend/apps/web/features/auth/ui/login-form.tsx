@@ -38,9 +38,15 @@ export interface LoginFormProps {
   onSubmit: (credentials: LoginCredentials) => Promise<void>
   isLoading?: boolean
   error?: string
+  redirectTo?: string
 }
 
-export function LoginForm({ onSubmit, isLoading = false, error }: Readonly<LoginFormProps>) {
+export function LoginForm({
+  onSubmit,
+  isLoading = false,
+  error,
+  redirectTo = '/',
+}: Readonly<LoginFormProps>) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -64,7 +70,9 @@ export function LoginForm({ onSubmit, isLoading = false, error }: Readonly<Login
     <div className="flex flex-col gap-5">
       {/* Google OAuth */}
       <a
-        href="/api/v1/auth/oauth/google"
+        href={`/api/v1/auth/oauth/google?${new URLSearchParams({
+          redirectTo,
+        })}`}
         aria-label="Continue with Google"
         className={cn(
           'flex h-11 items-center justify-center gap-3 rounded-xl border border-[var(--pz-ink)]/10 bg-white text-sm font-medium text-[var(--pz-ink)] transition-colors hover:bg-gray-50',
