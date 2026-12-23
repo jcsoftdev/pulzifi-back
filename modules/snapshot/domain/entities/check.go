@@ -63,6 +63,7 @@ type MonitoringConfig struct {
 // MonitoredSection is the snapshot module's view of a monitored page section.
 type MonitoredSection struct {
 	ID              uuid.UUID
+	Name            string
 	CSSSelector     string
 	XPathSelector   string
 	SelectorOffsets *SelectorOffsets

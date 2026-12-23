@@ -38,6 +38,14 @@ var changeEmailTmpl = template.Must(template.New("change-email").Parse(`<div sty
           {{if .PageTitle}}<span>{{.PageTitle}}</span>{{end}}{{if .Badge}} <span style="color:#c4b5fd;">|</span> <span style="display:inline-block;padding:2px 8px;border-radius:999px;background:#f3e8ff;color:#6d28d9;font-weight:600;font-size:11px;text-transform:capitalize;">{{.Badge}}</span>{{end}}{{if .ChangedAt}} <span style="color:#c4b5fd;">|</span> <span>{{.ChangedAt}}</span>{{end}}
         </div>
         {{if .Summary}}<div style="margin:0 0 20px;padding:14px 16px;background:#faf9ff;border-left:3px solid #6d28d9;border-radius:6px;font-size:14px;line-height:1.5;color:#374151;"><div style="font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:#9ca3af;margin-bottom:4px;font-weight:600;">What changed</div>{{.Summary}}</div>{{end}}
+        {{if .Changes}}<div style="margin:0 0 20px;">{{if not .Summary}}<div style="font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:#9ca3af;margin-bottom:8px;font-weight:600;">What changed</div>{{end}}{{range .Changes}}
+          <div style="margin:0 0 10px;padding:12px 14px;background:#fafafa;border:1px solid #ececf1;border-radius:8px;font-size:14px;line-height:1.5;">
+            <div style="font-size:12px;font-weight:600;color:#6b7280;margin-bottom:4px;">{{.Kind}}{{if .Section}} in {{.Section}}{{end}}</div>
+            {{if .Before}}<div style="color:#b91c1c;text-decoration:line-through;">{{.Before}}</div>{{end}}
+            {{if .After}}<div style="color:#15803d;">{{.After}}</div>{{end}}
+          </div>{{end}}
+          {{if .MoreChanges}}<div style="font-size:13px;color:#6b7280;">and {{.MoreChanges}} more</div>{{end}}
+        </div>{{end}}
         {{if .ImageURL}}{{if .CTAURL}}<a href="{{.CTAURL}}" style="display:block;margin:0 0 20px;"><img src="{{.ImageURL}}" alt="Visual diff preview" style="display:block;width:100%;max-width:100%;border-radius:8px;border:1px solid #ececf1;" /></a>{{else}}<img src="{{.ImageURL}}" alt="Visual diff preview" style="display:block;margin:0 0 20px;width:100%;max-width:100%;border-radius:8px;border:1px solid #ececf1;" />{{end}}{{end}}
         {{if .CTAURL}}<a href="{{.CTAURL}}" style="display:inline-block;background:#6d28d9;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 20px;border-radius:8px;">{{.CTALabel}}</a>{{end}}
       </div>
@@ -58,6 +66,21 @@ type emailView struct {
 	ImageURL  string
 	CTALabel  string
 	CTAURL    string
+
+	Changes     []entities.Change
+	MoreChanges int
+}
+
+func sanitizeChanges(changes []entities.Change) []entities.Change {
+	clean := make([]entities.Change, 0, len(changes))
+	for _, c := range changes {
+		clean = append(clean, entities.Change{
+			Section: sanitizeText(c.Section),
+			Before:  sanitizeText(c.Before),
+			After:   sanitizeText(c.After),
+		})
+	}
+	return clean
 }
 
 // humanTime renders an RFC3339 timestamp as a compact, ASCII-only UTC label
@@ -86,14 +109,14 @@ func renderEmailHTML(p *entities.NotificationPayload) string {
 		ImageURL:  p.DiffImageURL,
 	}
 
-	// Prefer the dashboard deep link; fall back to the raw monitored page URL.
-	if p.DashboardURL != "" {
-		v.CTAURL = p.DashboardURL
-		v.CTALabel = "View changes"
-	} else {
-		v.CTAURL = p.PageURL
-		v.CTALabel = "View page"
+	if len(p.Changes) > 0 {
+		v.Summary = sanitizeText(p.DiffSummary)
+		v.Changes = sanitizeChanges(p.Changes)
+		v.MoreChanges = p.ChangeCount - len(p.Changes)
 	}
+
+	cta := p.CallToAction()
+	v.CTAURL, v.CTALabel = cta.URL, cta.Label
 
 	var buf bytes.Buffer
 	if err := changeEmailTmpl.Execute(&buf, v); err != nil {

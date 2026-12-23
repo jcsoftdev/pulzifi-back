@@ -460,7 +460,7 @@ func (s *SnapshotWorker) applyChangeDetection(
 
 	// Only alert if "any_changes" is an enabled alert condition
 	if sliceContains(enabledAlertConditions, "any_changes") {
-		s.createAlert(ctx, schemaName, check, targetURL, changeSummary)
+		s.createAlert(ctx, schemaName, check, targetURL, newChangeDetails(changeSummary, contentDiff, diffImgBytes))
 	}
 
 	// Generate insights for enabled types
@@ -786,7 +786,7 @@ func (s *SnapshotWorker) getPreviousSuccessfulCheck(ctx context.Context, repo sn
 	return check
 }
 
-func (s *SnapshotWorker) createAlert(ctx context.Context, schemaName string, check *snapEntities.Check, pageURL string, changeSummary string) {
+func (s *SnapshotWorker) createAlert(ctx context.Context, schemaName string, check *snapEntities.Check, pageURL string, details changeDetails) {
 	if s.alertCreator == nil {
 		return
 	}
@@ -800,9 +800,9 @@ func (s *SnapshotWorker) createAlert(ctx context.Context, schemaName string, che
 	// Use Vision AI summary if available, otherwise generic message
 	alertTitle := "Content Changed"
 	alertDescription := "The page content has changed."
-	if changeSummary != "" {
-		alertTitle = changeSummary
-		alertDescription = changeSummary
+	if details.aiSummary != "" {
+		alertTitle = details.aiSummary
+		alertDescription = details.aiSummary
 	}
 
 	input := snapServices.AlertInput{
@@ -813,7 +813,7 @@ func (s *SnapshotWorker) createAlert(ctx context.Context, schemaName string, che
 		AlertType:     "content_change",
 		Title:         alertTitle,
 		Description:   alertDescription,
-		ChangeSummary: changeSummary,
+		ChangeSummary: details.aiSummary,
 	}
 
 	if err := s.alertCreator.Create(ctx, input); err != nil {
@@ -826,12 +826,12 @@ func (s *SnapshotWorker) createAlert(ctx context.Context, schemaName string, che
 	// (publishChangeDetected → integration dispatch_event → email/Slack/… destinations),
 	// which also covers settings-configured recipients, retry, and delivery history.
 	// Publish change.detected domain event so the integration dispatcher can fan-out.
-	go s.publishChangeDetected(ctx, schemaName, check, pageURL, changeSummary)
+	go s.publishChangeDetected(ctx, schemaName, check, pageURL, details)
 }
 
 // publishChangeDetected publishes a change.detected DomainEvent to the EventBus so that
 // the integration dispatch_event use case can fan-out to all enabled destinations.
-func (s *SnapshotWorker) publishChangeDetected(parentCtx context.Context, tenant string, check *snapEntities.Check, pageURL, changeSummary string) {
+func (s *SnapshotWorker) publishChangeDetected(parentCtx context.Context, tenant string, check *snapEntities.Check, pageURL string, details changeDetails) {
 	if s.bus == nil {
 		return // dispatch disabled — bus not wired (tests, standalone runs)
 	}
@@ -868,16 +868,13 @@ func (s *SnapshotWorker) publishChangeDetected(parentCtx context.Context, tenant
 			zap.Error(err), zap.String("tenant", tenant))
 	}
 
-	changeType := check.ChangeType
-	if changeType == "" {
-		changeType = "content"
-	}
-
 	payload := map[string]any{
 		"page_url":       pageURL,
 		"page_title":     pageTitle,
-		"change_type":    changeType,
-		"diff_summary":   changeSummary,
+		"change_type":    details.changeType(check.ChangeType),
+		"diff_summary":   details.aiSummary,
+		"changes":        details.topHighlights(),
+		"change_count":   len(details.highlights),
 		"check_id":       check.ID.String(),
 		"page_id":        check.PageID.String(),
 		"workspace_id":   workspaceID.String(),
@@ -1000,7 +997,7 @@ func (s *SnapshotWorker) processSectionsFromExtractor(
 ) bool {
 	anyChanged := false
 	firstScreenshotURL := ""
-	var changeSummaries []string
+	var changedSections []changeDetails
 
 	for i := range sectionResults {
 		outcome, ok := s.processSingleSection(ctx, checkRepo, schemaName, parentCheckID, pageID, sectionsByID, &sectionResults[i], targetURL)
@@ -1010,9 +1007,7 @@ func (s *SnapshotWorker) processSectionsFromExtractor(
 
 		if outcome.changed {
 			anyChanged = true
-			if outcome.changeSummary != "" {
-				changeSummaries = append(changeSummaries, outcome.changeSummary)
-			}
+			changedSections = append(changedSections, outcome.details)
 		}
 
 		if firstScreenshotURL == "" {
@@ -1022,7 +1017,6 @@ func (s *SnapshotWorker) processSectionsFromExtractor(
 
 	// Create a single aggregated alert for all section changes
 	if anyChanged && sliceContains(enabledAlertConditions, "any_changes") {
-		aggregatedSummary := strings.Join(changeSummaries, "; ")
 		// Use the parent check for the alert to avoid FK issues with section checks
 		parentCheck, err := checkRepo.GetByID(ctx, parentCheckID)
 		if err != nil {
@@ -1030,7 +1024,7 @@ func (s *SnapshotWorker) processSectionsFromExtractor(
 				zap.Error(err), zap.String("parent_check_id", parentCheckID.String()))
 		}
 		if parentCheck != nil {
-			s.createAlert(ctx, schemaName, parentCheck, targetURL, aggregatedSummary)
+			s.createAlert(ctx, schemaName, parentCheck, targetURL, mergeChangeDetails(changedSections))
 		}
 	}
 
@@ -1045,9 +1039,9 @@ func (s *SnapshotWorker) processSectionsFromExtractor(
 
 // sectionOutcome reports the result of processing a single monitored section.
 type sectionOutcome struct {
-	imgURL        string
-	changeSummary string
-	changed       bool
+	imgURL  string
+	details changeDetails
+	changed bool
 }
 
 // processSingleSection uploads a section's screenshot/HTML, builds and persists
@@ -1116,7 +1110,7 @@ func (s *SnapshotWorker) processSingleSection(
 	sectionCheck.ContentBlockHash = sectionContentBlockHash
 	sectionCheck.ScreenshotHash = snapServices.HashScreenshot(imgBytes)
 
-	changed, changeSummary := s.detectSectionChange(ctx, checkRepo, schemaName, sectionCheck, section, pageID, sectionID, ts, imgBytes, sec, targetURL)
+	changed, details := s.detectSectionChange(ctx, checkRepo, schemaName, sectionCheck, section, pageID, sectionID, ts, imgBytes, sec, targetURL)
 
 	if err := checkRepo.Create(ctx, sectionCheck); err != nil {
 		logger.Error("Failed to create section check", zap.String("section_id", sec.ID), zap.Error(err))
@@ -1124,7 +1118,7 @@ func (s *SnapshotWorker) processSingleSection(
 	}
 	s.notifyCheckDone(sectionCheck)
 
-	return sectionOutcome{imgURL: imgURL, changeSummary: changeSummary, changed: changed}, true
+	return sectionOutcome{imgURL: imgURL, details: details, changed: changed}, true
 }
 
 // detectSectionChange runs change detection for a section against its previous
@@ -1142,15 +1136,15 @@ func (s *SnapshotWorker) detectSectionChange(
 	imgBytes []byte,
 	sec *snapServices.SectionExtractResult,
 	targetURL string,
-) (changed bool, changeSummary string) {
+) (changed bool, details changeDetails) {
 	prevSectionCheck, _ := checkRepo.GetPreviousSuccessfulBySection(ctx, pageID, &section.ID, uuid.Nil)
 	if prevSectionCheck == nil {
-		return false, ""
+		return false, changeDetails{}
 	}
 
 	changeDetected, summary, contentDiff, diffImgBytes := s.detectChange(ctx, prevSectionCheck, sectionCheck, imgBytes, sec.ScreenshotBase64, targetURL, sec.HTML)
 	if !changeDetected {
-		return false, ""
+		return false, changeDetails{}
 	}
 
 	sectionCheck.ChangeDetected = true
@@ -1168,5 +1162,5 @@ func (s *SnapshotWorker) detectSectionChange(
 			sectionCheck.ContentDiffJSON = string(diffJSON)
 		}
 	}
-	return true, summary
+	return true, newChangeDetails(summary, contentDiff, diffImgBytes).labeledWithSection(section.Name)
 }

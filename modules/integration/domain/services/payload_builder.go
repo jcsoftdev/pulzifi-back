@@ -3,6 +3,7 @@ package services
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 
 	"github.com/jcsoftdev/pulzifi-back/modules/integration/domain/entities"
 	"github.com/jcsoftdev/pulzifi-back/shared/eventbus"
@@ -56,6 +57,7 @@ func (b *PayloadBuilder) buildChangeDetected(p *entities.NotificationPayload, ra
 	p.DiffSummary, _ = raw["diff_summary"].(string)
 	p.DiffImageURL, _ = raw["diff_image_url"].(string)
 	p.ChangedAt, _ = raw["changed_at"].(string)
+	p.Changes, p.ChangeCount = parseChanges(raw)
 	p.DashboardURL = b.changesLink(raw)
 
 	name := p.PageTitle
@@ -64,15 +66,12 @@ func (b *PayloadBuilder) buildChangeDetected(p *entities.NotificationPayload, ra
 	}
 	p.Title = fmt.Sprintf("Change detected on %s", name)
 
-	p.Body = p.DiffSummary
-	if p.Body == "" {
-		p.Body = fmt.Sprintf("A change was detected on %s", p.PageURL)
-	}
+	p.Body = describeDetectedChange(p)
 }
 
 // changesLink builds the tenant-subdomain deep link to a page's changes view:
 //
-//	https://{tenant}.{appDomain}/workspaces/{workspaceID}/pages/{pageID}/changes
+//	https://{tenant}.{appDomain}/workspaces/{workspaceID}/pages/{pageID}/changes?checkId={checkID}
 //
 // Returns "" when appDomain is unset or any identifier is missing, so callers
 // can fall back to the raw page URL.
@@ -88,6 +87,10 @@ func (b *PayloadBuilder) changesLink(raw map[string]any) string {
 	if b.appDomain == "" || subdomain == "" || workspaceID == "" || pageID == "" {
 		return ""
 	}
-	return fmt.Sprintf("https://%s.%s/workspaces/%s/pages/%s/changes",
+	link := fmt.Sprintf("https://%s.%s/workspaces/%s/pages/%s/changes",
 		subdomain, b.appDomain, workspaceID, pageID)
+	if checkID, _ := raw["check_id"].(string); checkID != "" {
+		link += "?checkId=" + url.QueryEscape(checkID)
+	}
+	return link
 }
