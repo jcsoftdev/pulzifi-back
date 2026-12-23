@@ -1,6 +1,12 @@
 package slackprovider
 
-import "github.com/jcsoftdev/pulzifi-back/modules/integration/domain/entities"
+import (
+	"strings"
+
+	"github.com/jcsoftdev/pulzifi-back/modules/integration/domain/entities"
+)
+
+var slackControlCharEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
 
 // buildBlocks converts a NotificationPayload into Slack Block Kit blocks.
 func buildBlocks(p *entities.NotificationPayload) []map[string]any {
@@ -16,7 +22,7 @@ func buildBlocks(p *entities.NotificationPayload) []map[string]any {
 			"type": "section",
 			"text": map[string]any{
 				"type": "mrkdwn",
-				"text": p.Body,
+				"text": slackControlCharEscaper.Replace(p.Body),
 			},
 		},
 	}

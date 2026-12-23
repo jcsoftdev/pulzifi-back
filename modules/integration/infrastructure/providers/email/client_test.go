@@ -221,6 +221,40 @@ func TestEmailClient_RichChangeBody(t *testing.T) {
 	}
 }
 
+func TestEmailClient_ListsChanges(t *testing.T) {
+	stub := &stubSender{}
+	client := emailprovider.New(stub)
+
+	p := &entities.NotificationPayload{
+		Title:        "Change detected on Pricing",
+		Body:         "plain-text body for other channels",
+		DashboardURL: "https://acme.pulzifi.com/workspaces/ws-1/pages/pg-1/changes?checkId=ck-1",
+		Changes: []entities.Change{
+			{Section: "Plans", Before: "$29", After: "$39"},
+			{After: "<script>alert(1)</script>"},
+			{Before: "Free trial"},
+		},
+		ChangeCount: 7,
+	}
+	dest := makeDest(map[string]any{"emails": []any{"x@y.com"}})
+
+	if _, err := client.Send(context.Background(), makeIntegration(), dest, p); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	body := stub.calls[0].body
+
+	for _, want := range []string{"Changed in Plans", "$29", "$39", "Added", "&lt;script&gt;", "Removed", "Free trial", "and 4 more", "checkId=ck-1"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body missing %q", want)
+		}
+	}
+	for _, unwanted := range []string{"<script>", p.Body} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("body must not contain %q", unwanted)
+		}
+	}
+}
+
 func TestEmailClient_SanitizesControlCharsAndSubject(t *testing.T) {
 	stub := &stubSender{}
 	client := emailprovider.New(stub)

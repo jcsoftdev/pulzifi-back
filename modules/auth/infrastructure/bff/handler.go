@@ -12,6 +12,7 @@ import (
 	refreshapp "github.com/jcsoftdev/pulzifi-back/modules/auth/application/refreshtoken"
 	"github.com/jcsoftdev/pulzifi-back/modules/auth/domain/services"
 	"github.com/jcsoftdev/pulzifi-back/modules/auth/infrastructure/cookies"
+	"github.com/jcsoftdev/pulzifi-back/modules/auth/infrastructure/redirects"
 	"github.com/jcsoftdev/pulzifi-back/shared/noncestore"
 	"go.uber.org/zap"
 )
@@ -164,10 +165,7 @@ func (h *Handler) handleLogoutGet(w http.ResponseWriter, r *http.Request) {
 	cookies.ClearAuthCookies(w, r, h.cookieDomain, h.cookieSecure)
 	clearTenantHintCookie(w, r, h.cookieDomain, h.cookieSecure)
 
-	redirectTo := r.URL.Query().Get("redirectTo")
-	if redirectTo == "" {
-		redirectTo = "/login"
-	}
+	redirectTo := redirects.LocalPathOr(r.URL.Query().Get("redirectTo"), "/login")
 	http.Redirect(w, r, redirectTo, http.StatusFound)
 }
 
@@ -190,10 +188,7 @@ func (h *Handler) handleCallback(w http.ResponseWriter, r *http.Request) {
 		// set the session cookies. If those cookies exist, the user IS logged
 		// in — continue to the destination instead of bouncing to login.
 		if c, cerr := r.Cookie(cookies.RefreshTokenCookie); cerr == nil && c.Value != "" {
-			redirectTo := r.URL.Query().Get("redirectTo")
-			if redirectTo == "" {
-				redirectTo = "/"
-			}
+			redirectTo := redirects.LocalPathOr(r.URL.Query().Get("redirectTo"), "/")
 			h.logger.Info("BFF callback nonce already consumed but session cookies present — continuing",
 				zap.String("to", redirectTo))
 			http.Redirect(w, r, redirectTo, http.StatusFound)
@@ -211,10 +206,7 @@ func (h *Handler) handleCallback(w http.ResponseWriter, r *http.Request) {
 	refreshExpires := time.Now().Add(h.tokenService.GetRefreshTokenExpiration())
 	cookies.SetRefreshTokenCookie(w, r, entry.RefreshToken, refreshExpires, h.cookieDomain, h.cookieSecure)
 
-	redirectTo := r.URL.Query().Get("redirectTo")
-	if redirectTo == "" {
-		redirectTo = "/"
-	}
+	redirectTo := redirects.LocalPathOr(r.URL.Query().Get("redirectTo"), "/")
 	h.logger.Info("BFF callback redirecting", zap.String("to", redirectTo))
 	http.Redirect(w, r, redirectTo, http.StatusFound)
 }

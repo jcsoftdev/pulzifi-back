@@ -17,9 +17,47 @@ type NotificationPayload struct {
 	PageTitle    string // human-readable monitored page name
 	ChangeType   string // "content" | "visual"
 	DiffSummary  string // AI/structural summary of what changed
+	Changes      []Change
+	ChangeCount  int
 	DiffImageURL string // public URL of the visual diff image, when available
 	DashboardURL string // deep link to the page's changes view in the tenant dashboard
 	ChangedAt    string // RFC3339 timestamp of the detecting check
+}
+
+type CallToAction struct {
+	Label, URL string
+}
+
+func (p *NotificationPayload) CallToAction() CallToAction {
+	if p.DashboardURL != "" {
+		return CallToAction{Label: "View changes", URL: p.DashboardURL}
+	}
+	return CallToAction{Label: "View page", URL: p.PageURL}
+}
+
+type Change struct {
+	Section string `json:"section"`
+	Before  string `json:"before"`
+	After   string `json:"after"`
+}
+
+type ChangeKind string
+
+const (
+	ChangeAdded   ChangeKind = "Added"
+	ChangeRemoved ChangeKind = "Removed"
+	ChangeEdited  ChangeKind = "Changed"
+)
+
+func (c Change) Kind() ChangeKind {
+	switch {
+	case c.Before == "":
+		return ChangeAdded
+	case c.After == "":
+		return ChangeRemoved
+	default:
+		return ChangeEdited
+	}
 }
 
 type Link struct {

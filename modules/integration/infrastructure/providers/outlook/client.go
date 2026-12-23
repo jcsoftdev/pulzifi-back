@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -247,8 +248,9 @@ func (c *Client) Send(ctx context.Context, integ *entities.Integration, dest *en
 		return nil, errors.New("outlook: no recipients in destination target")
 	}
 
-	htmlBody := fmt.Sprintf(`<h2>%s</h2><p>%s</p><p><a href="%s">View page</a></p>`,
-		p.Title, p.Body, p.PageURL)
+	cta := p.CallToAction()
+	htmlBody := fmt.Sprintf(`<h2>%s</h2><p>%s</p><p><a href="%s">%s</a></p>`,
+		html.EscapeString(p.Title), html.EscapeString(p.Body), html.EscapeString(cta.URL), cta.Label)
 
 	for _, to := range emails {
 		if err := c.sendOne(ctx, integ.AccessToken, fromEmail, to, p.Title, htmlBody); err != nil {

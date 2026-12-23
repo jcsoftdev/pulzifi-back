@@ -55,6 +55,58 @@ func TestPayloadBuilder_Build(t *testing.T) {
 			wantDashboardURL: "https://acme-inc.pulzifi.com/workspaces/ws-1/pages/pg-1/changes",
 		},
 		{
+			name: "change detected itemizes differences and links to the exact check",
+			event: eventbus.DomainEvent{
+				Type: eventbus.TopicChangeDetected,
+				Data: mustMarshal(t, map[string]any{
+					"page_url":     "https://example.com",
+					"page_title":   "Home",
+					"subdomain":    "acme",
+					"workspace_id": "ws-1",
+					"page_id":      "pg-1",
+					"check_id":     "ck-1",
+					"change_count": 6,
+					"changes": []map[string]any{
+						{"op": "changed", "before": "$29", "after": "$39"},
+						{"op": "added", "after": "New plan"},
+						{"op": "removed", "before": "Free trial"},
+						{"op": "added", "after": "Not described in the body"},
+					},
+				}),
+			},
+			wantSeverity:     "warning",
+			wantTitle:        "Change detected on Home",
+			wantBody:         "“$29” → “$39”; Added: “New plan”; Removed: “Free trial”; and 3 more",
+			wantDashboardURL: "https://acme.pulzifi.com/workspaces/ws-1/pages/pg-1/changes?checkId=ck-1",
+		},
+		{
+			name: "AI summary does not hide differences found elsewhere",
+			event: eventbus.DomainEvent{
+				Type: eventbus.TopicChangeDetected,
+				Data: mustMarshal(t, map[string]any{
+					"diff_summary": "Banner recoloured",
+					"change_count": 1,
+					"changes":      []map[string]any{{"op": "changed", "before": "$29", "after": "$39"}},
+				}),
+			},
+			wantSeverity: "warning",
+			wantBody:     "Banner recoloured; “$29” → “$39”",
+		},
+		{
+			name: "visual change without text differences says so",
+			event: eventbus.DomainEvent{
+				Type: eventbus.TopicChangeDetected,
+				Data: mustMarshal(t, map[string]any{
+					"page_url":     "https://example.com",
+					"change_type":  "visual",
+					"changes":      nil,
+					"change_count": 0,
+				}),
+			},
+			wantSeverity: "warning",
+			wantBody:     "The page looks different from the previous check, but no text changes were found.",
+		},
+		{
 			name: "change detected falls back to schema tenant when subdomain absent",
 			event: eventbus.DomainEvent{
 				Type: eventbus.TopicChangeDetected,

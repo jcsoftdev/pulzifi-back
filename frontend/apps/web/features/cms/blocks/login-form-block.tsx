@@ -1,6 +1,7 @@
 'use client'
 
 import { AuthApi } from '@workspace/services'
+import { safeCallbackPath } from '@workspace/shared-http'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Suspense, useEffect, useState } from 'react'
 import { performTenantHandoff } from '@/features/auth/application/tenant-session-handoff'
@@ -32,6 +33,8 @@ function LoginFormInner({ block }: Props) {
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string>()
 
+  const callbackPath = safeCallbackPath(searchParams.get('callbackUrl')) ?? '/'
+
   const headline = block.headline ?? 'Welcome back'
   const subheadline = block.subheadline ?? 'Enter your credentials to continue'
 
@@ -47,8 +50,7 @@ function LoginFormInner({ block }: Props) {
     setError(undefined)
     try {
       const loginResponse = await AuthApi.login(credentials)
-      const redirectTo = searchParams.get('callbackUrl') || '/'
-      performTenantHandoff(loginResponse, redirectTo, () => {
+      performTenantHandoff(loginResponse, callbackPath, () => {
         router.push('/')
         router.refresh()
       })
@@ -75,7 +77,12 @@ function LoginFormInner({ block }: Props) {
           <p className="mt-1.5 text-sm text-[var(--pz-ink-2)]">{subheadline}</p>
         </div>
 
-        <LoginForm onSubmit={handleLogin} isLoading={isLoading} error={error} />
+        <LoginForm
+          onSubmit={handleLogin}
+          isLoading={isLoading}
+          error={error}
+          redirectTo={callbackPath}
+        />
       </div>
     </main>
   )

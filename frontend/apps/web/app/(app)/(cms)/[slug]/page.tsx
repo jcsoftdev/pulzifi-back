@@ -1,4 +1,4 @@
-import { extractTenantFromHostname } from '@workspace/shared-http'
+import { extractTenantFromHostname, safeCallbackPath } from '@workspace/shared-http'
 import type { Metadata } from 'next'
 import { headers } from 'next/headers'
 import { notFound, permanentRedirect } from 'next/navigation'
@@ -15,6 +15,9 @@ export const dynamic = 'force-dynamic'
 type Props = {
   params: Promise<{
     slug: string
+  }>
+  searchParams: Promise<{
+    callbackUrl?: string | string[]
   }>
 }
 
@@ -42,7 +45,7 @@ export async function generateStaticParams() {
   }
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata({ params }: Pick<Props, 'params'>): Promise<Metadata> {
   const { slug } = await params
   try {
     const payload = await getPayloadClient()
@@ -125,7 +128,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   }
 }
 
-export default async function DynamicPage({ params }: Props) {
+export default async function DynamicPage({ params, searchParams }: Props) {
   const { slug } = await params
   // The home page is built in code now (features/home); the old CMS `home`
   // doc would otherwise still render at /home with the previous design.
@@ -172,10 +175,12 @@ export default async function DynamicPage({ params }: Props) {
   })()
   const tenant = extractTenantFromHostname(host)
   if (blocks.some((b) => b.blockType === 'login-form')) {
+    const { callbackUrl } = await searchParams
     await redirectAuthenticatedUser({
       host,
       protocol,
       tenant,
+      callbackPath: safeCallbackPath(callbackUrl?.toString()),
     })
   } else {
     await requireAuthOnSubdomain({

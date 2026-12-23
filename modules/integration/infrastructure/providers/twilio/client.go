@@ -141,7 +141,7 @@ func (c *Client) Send(ctx context.Context, integ *entities.Integration, dest *en
 	if len(rawNums) == 0 {
 		return nil, errors.New("twilio: no phone numbers")
 	}
-	body := truncate(p.Title+": "+p.Body, 1500)
+	body := truncate(smsText(p), 1500)
 
 	var last *entities.DeliveryResult
 	for _, rn := range rawNums {
@@ -156,6 +156,17 @@ func (c *Client) Send(ctx context.Context, integ *entities.Integration, dest *en
 		last = r
 	}
 	return last, nil
+}
+
+func smsText(p *entities.NotificationPayload) string {
+	if len(p.Changes) == 0 {
+		return p.Title + ": " + p.Body
+	}
+	headline := p.DiffSummary
+	if headline == "" {
+		headline = fmt.Sprintf("changes found: %d.", p.ChangeCount)
+	}
+	return fmt.Sprintf("%s: %s %s", p.Title, headline, p.CallToAction().URL)
 }
 
 // resolveCreds determines the Twilio credentials to use based on the billing tier.

@@ -1,3 +1,5 @@
+import { loginPathReturningTo } from './callback-path'
+
 // Shared token refresh state — ensures only one refresh call is in-flight at a
 // time across all HTTP clients (Axios interceptor, raw fetch, etc.).
 
@@ -31,7 +33,8 @@ function redirectToLogin(): void {
     const parts = hostWithoutPort.split('.')
     if (parts.length > 2) baseDomainHost = `${parts.slice(1).join('.')}${port}`
   }
-  globalThis.window.location.href = `${protocol}//${baseDomainHost}/login`
+  const loginPath = loginPathReturningTo(globalThis.window.location)
+  globalThis.window.location.href = `${protocol}//${baseDomainHost}${loginPath}`
 }
 
 async function doRefresh(): Promise<boolean> {

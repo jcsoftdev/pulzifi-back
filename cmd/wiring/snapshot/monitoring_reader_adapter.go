@@ -59,6 +59,7 @@ func (a *monitoringReaderAdapter) ListSectionsByPageID(ctx context.Context, sche
 	for i, s := range sections {
 		sec := &snapEntities.MonitoredSection{
 			ID:            s.ID,
+			Name:          s.Name,
 			CSSSelector:   s.CSSSelector,
 			XPathSelector: s.XPathSelector,
 		}

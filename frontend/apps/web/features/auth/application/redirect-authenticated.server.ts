@@ -7,7 +7,12 @@ import { env } from '@/lib/env'
 /**
  * Build the tenant subdomain URL to redirect an already-authenticated user.
  */
-export function buildTenantRedirectUrl(host: string, protocol: string, tenant: string): string {
+export function buildTenantRedirectUrl(
+  host: string,
+  protocol: string,
+  tenant: string,
+  path = '/'
+): string {
   // NEXT_PUBLIC_APP_BASE_URL overrides everything — use it when set.
   // Required when running behind a local HTTPS proxy where the host header
   // and browser location.port don't reflect the real port (e.g. proxy on 443
@@ -16,7 +21,7 @@ export function buildTenantRedirectUrl(host: string, protocol: string, tenant: s
   if (env.NEXT_PUBLIC_APP_BASE_URL) {
     const base = new URL(env.NEXT_PUBLIC_APP_BASE_URL)
     const portSuffix = base.port ? `:${base.port}` : ''
-    return `${base.protocol}//${tenant}.${base.hostname}${portSuffix}/`
+    return `${base.protocol}//${tenant}.${base.hostname}${portSuffix}${path}`
   }
 
   const appDomain = env.NEXT_PUBLIC_APP_DOMAIN
@@ -35,7 +40,7 @@ export function buildTenantRedirectUrl(host: string, protocol: string, tenant: s
   // Preserve port whenever the incoming host has one. Production hosts on
   // standard ports (80/443) never include a port in the Host header, so this
   // stays empty in prod; dev wildcards like lvh.me/nip.io keep their port.
-  return `${protocol}//${tenant}.${baseDomain}${hostPort}/`
+  return `${protocol}//${tenant}.${baseDomain}${hostPort}${path}`
 }
 
 /**
@@ -96,6 +101,10 @@ export async function requireAuthOnSubdomain(params: {
   }
 }
 
+function sharesSessionWithSubdomains(host: string): boolean {
+  return host.split(':')[0] !== 'localhost'
+}
+
 /**
  * Redirects an already-authenticated visitor away from auth surfaces
  * (login page / auth layout) to where they belong:
@@ -113,15 +122,17 @@ export async function redirectAuthenticatedUser(params: {
   host: string
   protocol: string
   tenant: string | null
+  callbackPath?: string | null
 }): Promise<void> {
-  const { host, protocol, tenant } = params
+  const { host, protocol, tenant, callbackPath } = params
 
   if (!tenant) {
     // Base domain — attempt to redirect an already-authenticated user to their tenant
     try {
       const user = await AuthApi.getCurrentUser()
       if (user.tenant && user.onboardingCompleted) {
-        redirect(buildTenantRedirectUrl(host, protocol, user.tenant))
+        const destination = sharesSessionWithSubdomains(host) ? callbackPath : null
+        redirect(buildTenantRedirectUrl(host, protocol, user.tenant, destination ?? '/'))
       } else if (user.tenant && !user.onboardingCompleted) {
         // Has org but hasn't completed onboarding questions — send to wizard (step 2)
         redirect('/onboarding')
@@ -131,6 +142,8 @@ export async function redirectAuthenticatedUser(params: {
       }
     } catch (error: unknown) {
       if (isRedirectError(error)) throw error
+      const arrivedFromExpiredTenantSession = Boolean(callbackPath)
+      if (arrivedFromExpiredTenantSession) return
       const cookieStore = await cookies()
       const tenantHint = cookieStore.get('tenant_hint')?.value
       if (tenantHint) {

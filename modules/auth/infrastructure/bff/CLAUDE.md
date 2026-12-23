@@ -26,7 +26,7 @@ Backend-For-Frontend auth handler for cross-subdomain cookie management.
 | POST | `/refresh` | Reads refresh_token cookie, refreshes tokens, sets new cookies |
 | POST | `/logout` | Revokes refresh token, clears auth + tenant_hint cookies |
 | GET | `/logout` | Same as POST but redirects (supports `?redirectTo=`, default `/login`) |
-| GET | `/callback` | Consumes nonce, sets HttpOnly cookies on tenant subdomain, redirects |
+| GET | `/callback` | Consumes nonce, sets HttpOnly cookies on tenant subdomain, redirects to `?redirectTo=` (in-app paths only, default `/`) |
 | GET | `/set-base-session` | Peeks nonce (does NOT consume), sets cookies + tenant_hint on base domain |
 
 ## Cookie Management

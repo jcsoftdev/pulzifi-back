@@ -23,6 +23,8 @@ var (
 
 const Scopes = "webhook.incoming"
 
+var maskedLinkEscaper = strings.NewReplacer("[", "\\[", "]", "\\]")
+
 type Client struct {
 	clientID, clientSecret string
 	http                   *http.Client
@@ -137,7 +139,7 @@ func (c *Client) Send(ctx context.Context, integ *entities.Integration, dest *en
 	body, _ := json.Marshal(map[string]any{
 		"embeds": []map[string]any{{
 			"title":       p.Title,
-			"description": p.Body,
+			"description": maskedLinkEscaper.Replace(p.Body),
 			"url":         p.PageURL,
 			"color":       severityColor(p.Severity),
 		}},
