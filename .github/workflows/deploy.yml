@@ -3,6 +3,14 @@ name: CI / Deploy
 on:
   push:
     branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
 
 jobs:
   test:
@@ -36,50 +44,50 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     outputs:
-      go: ${{ steps.filter.outputs.go }}
-      scraper: ${{ steps.filter.outputs.scraper }}
-      frontend: ${{ steps.filter.outputs.frontend }}
+      services: ${{ steps.filter.outputs.services }}
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 2
 
-      - name: Detect changed paths
+      - name: Detect changed services
         id: filter
+        env:
+          EVENT: ${{ github.event_name }}
         run: |
-          CHANGED=$(git diff --name-only HEAD~1 HEAD)
-          echo "$CHANGED"
+          changed=$(git diff --name-only HEAD~1 HEAD)
+          touches() { [ "$EVENT" = workflow_dispatch ] || grep -qE "$1" <<< "$changed"; }
 
-          go_changed=false
-          scraper_changed=false
-          frontend_changed=false
+          services=()
+          if touches '^(cmd/|modules/|shared/|go\.mod|go\.sum|Dockerfile\.(api|worker))'; then services+=(api worker); fi
+          if touches '^modules/infra/scraper/'; then services+=(scraper); fi
+          if touches '^frontend/'; then services+=(frontend); fi
 
-          while IFS= read -r file; do
-            if echo "$file" | grep -qE '^(cmd/|modules/|shared/|go\.mod|go\.sum|Dockerfile\.(api|worker))'; then
-              go_changed=true
-            fi
-            if echo "$file" | grep -qE '^modules/infra/scraper/'; then
-              scraper_changed=true
-            fi
-            if echo "$file" | grep -qE '^frontend/'; then
-              frontend_changed=true
-            fi
-          done <<< "$CHANGED"
+          echo "services=$(jq -cn '$ARGS.positional' --args -- "${services[@]}")" | tee -a "$GITHUB_OUTPUT"
 
-          echo "go=$go_changed" >> $GITHUB_OUTPUT
-          echo "scraper=$scraper_changed" >> $GITHUB_OUTPUT
-          echo "frontend=$frontend_changed" >> $GITHUB_OUTPUT
+  images:
+    name: Images
+    needs: changes
+    if: needs.changes.outputs.services != '[]'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/images.yml
+    with:
+      services: ${{ needs.changes.outputs.services }}
+      push: true
 
   deploy:
     name: Deploy
-    needs: changes
+    needs: [changes, images]
+    if: vars.DOKPLOY_PULLS_IMAGES == 'true'
     runs-on: ubuntu-latest
     env:
       DOKPLOY_URL: ${{ secrets.DOKPLOY_URL }}
       DOKPLOY_TOKEN: ${{ secrets.DOKPLOY_API_TOKEN }}
     steps:
       - name: Deploy API
-        if: needs.changes.outputs.go == 'true'
+        if: contains(fromJSON(needs.changes.outputs.services), 'api')
         run: |
           curl -fsSL -X POST \
             -H "Content-Type: application/json" \
@@ -88,7 +96,7 @@ jobs:
             "${DOKPLOY_URL}/api/application.deploy"
 
       - name: Deploy Worker
-        if: needs.changes.outputs.go == 'true'
+        if: contains(fromJSON(needs.changes.outputs.services), 'worker')
         run: |
           curl -fsSL -X POST \
             -H "Content-Type: application/json" \
@@ -97,7 +105,7 @@ jobs:
             "${DOKPLOY_URL}/api/application.deploy"
 
       - name: Deploy Scraper
-        if: needs.changes.outputs.scraper == 'true'
+        if: contains(fromJSON(needs.changes.outputs.services), 'scraper')
         run: |
           curl -fsSL -X POST \
             -H "Content-Type: application/json" \
@@ -106,7 +114,7 @@ jobs:
             "${DOKPLOY_URL}/api/application.deploy"
 
       - name: Deploy Frontend
-        if: needs.changes.outputs.frontend == 'true'
+        if: contains(fromJSON(needs.changes.outputs.services), 'frontend')
         run: |
           curl -fsSL -X POST \
             -H "Content-Type: application/json" \
