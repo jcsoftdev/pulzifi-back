@@ -54,7 +54,7 @@ RUN NEXT_PHASE=phase-production-build bun run build
 # ============================================================
 FROM oven/bun:1
 
-ARG SERVER_API_URL
+ARG SERVER_API_URL=http://pulzifi-api-66wzeh:3000
 ENV SERVER_API_URL=$SERVER_API_URL
 
 WORKDIR /app
