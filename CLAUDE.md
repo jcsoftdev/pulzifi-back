@@ -264,7 +264,7 @@ account-settings, auth, changes-view, dashboard, landing, navigation, notificati
 | `frontend/Dockerfile` | Production Next.js (multi-stage Turborepo build) |
 
 #### Dokploy (production)
-5 apps configured in Dokploy UI: api (`Dockerfile.api`), worker (`Dockerfile.worker`), scraper (`modules/infra/scraper/Dockerfile`), frontend (`frontend/Dockerfile`), minio (official image). PostgreSQL 17 and Redis 7 run as Dokploy built-in services. Traefik handles SSL automatically.
+5 apps configured in Dokploy UI: api (`Dockerfile.api`), worker (`Dockerfile.worker`), scraper (`modules/infra/scraper/Dockerfile`), frontend (`frontend/Dockerfile`), minio (official image). PostgreSQL 17 and Redis 7 run as Dokploy built-in services. Traefik handles SSL automatically. GitHub Actions builds the images (`.github/workflows/images.yml`) and Dokploy pulls them; never build on the VPS. See `docs/deploy.md`.
 
 ### Key Config Variables
 

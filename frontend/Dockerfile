@@ -44,44 +44,6 @@ ENV NEXT_PUBLIC_GA_ID=$NEXT_PUBLIC_GA_ID
 ARG SERVER_API_URL=http://pulzifi-api-66wzeh:3000
 ENV SERVER_API_URL=$SERVER_API_URL
 
-# Payload CMS — required at build time (next build statically generates pages
-# that import payload.config.ts; these vars must be real values, not placeholders)
-ARG PAYLOAD_SECRET=4sESV3SF48WP5QSSvjGAyql07gDUlM98IcBhHdc9fMQ=
-ENV PAYLOAD_SECRET=$PAYLOAD_SECRET
-
-ARG PAYLOAD_CSRF_ORIGINS=https://pulzifi.com
-ENV PAYLOAD_CSRF_ORIGINS=$PAYLOAD_CSRF_ORIGINS
-
-ARG DB_USER=pulzifi
-ENV DB_USER=$DB_USER
-
-ARG DB_PASSWORD=wmjZZCZLwWz2Fge
-ENV DB_PASSWORD=$DB_PASSWORD
-
-ARG DB_HOST=pulzifi-pulzifipostgres-zqemtv
-ENV DB_HOST=$DB_HOST
-
-ARG DB_PORT=5432
-ENV DB_PORT=$DB_PORT
-
-ARG DB_NAME=pulzifi
-ENV DB_NAME=$DB_NAME
-
-ARG MINIO_BUCKET=pulzifi-snapshots
-ENV MINIO_BUCKET=$MINIO_BUCKET
-
-ARG MINIO_ENDPOINT=pulzifi-minio-kwm7vd-minio-1:9000
-ENV MINIO_ENDPOINT=$MINIO_ENDPOINT
-
-ARG MINIO_ACCESS_KEY=admin
-ENV MINIO_ACCESS_KEY=$MINIO_ACCESS_KEY
-
-ARG MINIO_SECRET_KEY=V0l0mNnOMXKsjfriIfxVURv1+qleCwBGaK/frs7d1aE=
-ENV MINIO_SECRET_KEY=$MINIO_SECRET_KEY
-
-ARG MINIO_REGION=us-east-1
-ENV MINIO_REGION=$MINIO_REGION
-
 ARG NEXT_PUBLIC_SERVER_URL=https://pulzifi.com
 ENV NEXT_PUBLIC_SERVER_URL=$NEXT_PUBLIC_SERVER_URL
 
@@ -92,7 +54,7 @@ RUN NEXT_PHASE=phase-production-build bun run build
 # ============================================================
 FROM oven/bun:1
 
-ARG SERVER_API_URL
+ARG SERVER_API_URL=http://pulzifi-api-66wzeh:3000
 ENV SERVER_API_URL=$SERVER_API_URL
 
 WORKDIR /app
