@@ -17,6 +17,8 @@ GitHub Actions builds the images and Dokploy only pulls them. The VPS runs about
 
 Pull requests that touch a Dockerfile or these workflows build the images without pushing them.
 
+The layer cache lives next to each image, under the `buildcache` tag. Only `main` writes it, and only the layers that changed are uploaded. Pull requests just read it.
+
 ## First switch from building on the VPS
 
 1. In Dokploy, turn off Auto Deploy on every Pulzifi application **before** merging. With it on, Dokploy builds on the VPS on every push.
